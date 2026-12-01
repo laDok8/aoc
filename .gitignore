@@ -3,3 +3,6 @@
 **/.idea
 **/.venv
 **/__pycache__
+**/target
+**/inputs
+**/.vscode
