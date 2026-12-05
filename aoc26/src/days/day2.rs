@@ -39,7 +39,7 @@ fn part2(input: &str) {
         final_str.push_str(&cur_state.to_string().repeat(*len));
         occurences.remove(&cur_state);
         // find next char
-        let mut cur_idx = WAYPOINT.find(cur_state).unwrap();
+        let cur_idx = WAYPOINT.find(cur_state).unwrap();
         for i in 1 .. WAYPOINT.len() {
             let search_idx = (cur_idx + i) % WAYPOINT.len();
             let search_char = WAYPOINT.chars().nth(search_idx).unwrap();
