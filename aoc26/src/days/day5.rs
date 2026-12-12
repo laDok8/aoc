@@ -4,37 +4,20 @@ fn div(display: usize) -> usize {
     return display / 3;
 }
 
-fn digit(display: usize) -> usize {
-    return display * 10 + 2;
+fn digit(d: usize, display: usize) -> usize {
+    return display * 10 + d;
 }
 
-fn digit3(display: usize) -> usize {
-    return display * 10 + 3;
+fn mult(d: usize, display: usize) -> usize {
+    return display * d;
 }
 
-fn mult(display: usize) -> usize {
-    return display * 5;
-}
-
-fn mult9(display: usize) -> usize {
-    return display * 9;
-}
-
-fn repl(display: usize) -> usize {
-    let str = display.to_string();
-    let chng_str = str.replace("1", "9");
-    return chng_str.parse().unwrap();
-}
-
-fn repl2(display: usize) -> usize {
-    let str = display.to_string();
-    let chng_str = str.replace("0", "9");
-    return chng_str.parse().unwrap();
+fn repl(from: &str,to: &str, display: usize) -> usize {
+    return display.to_string().replace(from, to).parse().unwrap();
 }
 
 fn oct(display: usize) -> usize {
-    let str = format!("{display:o}");
-    return str.parse::<usize>().unwrap();
+    return format!("{display:o}").parse().unwrap();
 }
 
 fn bksp(display: usize) -> usize {
@@ -48,7 +31,17 @@ fn press(depth: usize, display: usize, resolved: &mut HashSet<usize>, p2: bool) 
         return possibilities;
     }
 
-    for fun in [div, digit, mult, repl, oct, bksp, digit3, mult9, repl2] {
+    for fun in [
+        div,
+        |d| digit(2, d),
+        |d| digit(3, d),
+        |d| mult(5, d),
+        |d| mult(9, d),
+        |d| repl("1","9", d),
+        |d| repl("0","9", d),
+        oct,
+        bksp,
+    ] {
         let new_display = fun(display);
         if new_display > 9999 || (resolved.contains(&new_display) && p2) {
             continue;
@@ -64,13 +57,13 @@ fn press(depth: usize, display: usize, resolved: &mut HashSet<usize>, p2: bool) 
 fn part1(_input: &str) {
     let mut memo: HashSet<usize> = HashSet::new();
     let res: usize = press(0, 0, &mut memo, false).iter().sum();
-    println!("Part 1: {res}");
+    println!("Part 1: {res} {}", memo.iter().sum::<usize>());
 }
 
 fn part2(_input: &str) {
     let mut memo: HashSet<usize> = HashSet::new();
     let res: usize = press(0, 0, &mut memo, true).iter().sum();
-    println!("Part 2: {res}");
+    println!("Part 2: {res} {}",memo.iter().sum::<usize>());
 }
 
 pub fn day5() {
