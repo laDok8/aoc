@@ -87,7 +87,7 @@ fn part1(input: &str) {
     let grid_size = grid.grid.len().isqrt();
 
     for (x, y) in inward_ring_coords(grid_size) {
-        let target_cords = (x+1,y+1);
+        let target_cords = (x + 1, y + 1);
         if target_cords == (1, 1) {
             continue; // already done
         }
@@ -112,19 +112,38 @@ fn part1(input: &str) {
         .expect("Center cord should exist");
     println!("Part 1: {}", center.id);
 
-    println!(
-    "Anchors: \n1- {:?} \n2- {:?} \n3- {:?}",
-    grid.get(&1).cords,
-        grid.get(&2).cords,
-        grid.get(&3).cords
+    let p: Vec<(i64, i64)> = [1, 2, 3]
+        .iter()
+        .map(|k| {
+            let (x, y) = grid.get(k).cords;
+            (x as i64, y as i64)
+        })
+        .collect();
+    let pp = [(47, 30), (29, 59), (56, 35)];
+
+    let (x0, y0) = p[0];
+    let (x1, y1) = p[1];
+    let (x2, y2) = p[2];
+
+    let det = (x0 - x2) * (y1 - y2) - (x1 - x2) * (y0 - y2);
+
+    let a_num = (pp[0].0 - pp[2].0) * (y1 - y2) - (pp[1].0 - pp[2].0) * (y0 - y2);
+    let b_num = (x0 - x2) * (pp[1].0 - pp[2].0) - (x1 - x2) * (pp[0].0 - pp[2].0);
+    let tx_num = pp[0].0 * det - a_num * x0 - b_num * y0;
+
+    let c_num = (pp[0].1 - pp[2].1) * (y1 - y2) - (pp[1].1 - pp[2].1) * (y0 - y2);
+    let d_num = (x0 - x2) * (pp[1].1 - pp[2].1) - (x1 - x2) * (pp[0].1 - pp[2].1);
+    let ty_num = pp[0].1 * det - c_num * x0 - d_num * y0;
+
+    let src2026 = grid.get(&2026).cords;
+    let (sx, sy) = (src2026.0 as i64, src2026.1 as i64);
+
+    let cord2026 = (
+        (a_num * sx + b_num * sy + tx_num) / det,
+        (c_num * sx + d_num * sy + ty_num) / det,
     );
 
-    // part 2 anchors: 1- (47,30); 2 - (29,59); 3 - (56,35)
-    // matrix solved analytically on paper TODO: write here as it doesnt always work due to randomly assigning strating cords
-    let src2026 = grid.get(&2026).cords;
-    let cord2026 = (61 - src2026.0 , 67 - src2026.1);
-
-    println!("Part 2: {:?}", cord2026);
+println!("Part 2: {},{}",cord2026.0, cord2026.1);
 }
 
 fn inward_ring_coords(grid_size: usize) -> Vec<(usize, usize)> {
