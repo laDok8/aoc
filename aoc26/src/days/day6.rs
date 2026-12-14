@@ -1,19 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, Clone, Eq, Default)]
+#[derive(Debug, Clone, Default)]
 struct Node {
     id: usize,
     connect: HashSet<usize>,
     cords: (usize, usize),
 }
 
-impl PartialEq for Node {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 struct Grid {
     grid: HashMap<usize, Node>,
 }
@@ -31,7 +25,131 @@ impl Grid {
     }
 }
 
-fn part1(input: &str) {
+fn part1(grid: &Grid) {
+    let grid_size = grid.grid.len().isqrt();
+
+    let center = grid
+        .grid
+        .values()
+        .filter(|x| x.cords == (grid_size / 2 + 1, grid_size / 2 + 1))
+        .next()
+        .expect("Center cord should exist");
+    println!("Part 1: {}", center.id);
+}
+
+pub fn inward_ring_coords(grid_size: usize) -> Vec<(usize, usize)> {
+    let mut coords = Vec::with_capacity(grid_size * grid_size);
+
+    for layer in 0..(grid_size / 2) {
+        let min = layer;
+        let max = grid_size - 1 - layer;
+
+        // Top: left -> right
+        coords.extend((min..=max).map(|x| (x, min)));
+        // Right: top + 1 -> bottom
+        coords.extend(((min + 1)..=max).map(|y| (max, y)));
+        // Bottom: right - 1 -> left
+        coords.extend((min..max).rev().map(|x| (x, max)));
+        // Left: bottom - 1 -> top + 1
+        coords.extend(((min + 1)..max).rev().map(|y| (min, y)));
+    }
+
+    // Center cell for odd grid sizes
+    if grid_size % 2 == 1 {
+        let mid = grid_size / 2;
+        coords.push((mid, mid));
+    }
+    coords
+}
+
+fn get_matching(
+    grid: &Grid,
+    candidates: &Vec<usize>,
+    (target_x, target_y): (usize, usize),
+) -> usize {
+    // assume I assigned -- are all constraints matching?
+    for assigned in candidates {
+        let neighs = grid.get(assigned).connect.clone();
+        let mut violates = false;
+        for neigh in neighs {
+            let neigh_edge = grid.get(&neigh);
+            let (x, y) = neigh_edge.cords;
+            if (x, y) == (0, 0) || x.abs_diff(target_x) <= 1 && y.abs_diff(target_y) <= 1 {
+                continue;
+            }
+            violates = true;
+        }
+
+        if !violates {
+            return *assigned;
+        }
+    }
+
+    panic!("shouldn't be here");
+}
+
+fn get_smallest_neigh(grid: &Grid, cur_edge: usize) -> Vec<usize> {
+    let cur_edge_neighs = grid.get(&cur_edge).connect.clone();
+
+    let mut dof_map: Vec<(usize, usize)> = vec![]; // edge - DOF
+    for candidate in cur_edge_neighs {
+        if grid.get(&candidate).cords != (0, 0) {
+            continue; //already assigned
+        }
+        let candid_neighs_free = grid
+            .get(&candidate)
+            .connect
+            .iter()
+            .filter(|x| grid.get(*x).cords == (0, 0))
+            .count();
+        dof_map.push((candidate, candid_neighs_free));
+    }
+
+    dof_map.sort_by_key(|x| x.1);
+    let min = dof_map[0].1;
+
+    dof_map = dof_map.into_iter().filter(|x| x.1 == min).collect();
+    dof_map.iter().map(|x| x.0).collect()
+}
+
+fn part2(grid: &Grid) {
+    let p: Vec<(i64, i64)> = [1, 2, 3]
+        .iter()
+        .map(|k| {
+            let (x, y) = grid.get(k).cords;
+            (x as i64, y as i64)
+        })
+        .collect();
+    let pp = [(47, 30), (29, 59), (56, 35)];
+
+    let (x0, y0) = p[0];
+    let (x1, y1) = p[1];
+    let (x2, y2) = p[2];
+
+    let det = (x0 - x2) * (y1 - y2) - (x1 - x2) * (y0 - y2);
+
+    let a_num = (pp[0].0 - pp[2].0) * (y1 - y2) - (pp[1].0 - pp[2].0) * (y0 - y2);
+    let b_num = (x0 - x2) * (pp[1].0 - pp[2].0) - (x1 - x2) * (pp[0].0 - pp[2].0);
+    let tx_num = pp[0].0 * det - a_num * x0 - b_num * y0;
+
+    let c_num = (pp[0].1 - pp[2].1) * (y1 - y2) - (pp[1].1 - pp[2].1) * (y0 - y2);
+    let d_num = (x0 - x2) * (pp[1].1 - pp[2].1) - (x1 - x2) * (pp[0].1 - pp[2].1);
+    let ty_num = pp[0].1 * det - c_num * x0 - d_num * y0;
+
+    let src2026 = grid.get(&2026).cords;
+    let (sx, sy) = (src2026.0 as i64, src2026.1 as i64);
+
+    let cord2026 = (
+        (a_num * sx + b_num * sy + tx_num) / det,
+        (c_num * sx + d_num * sy + ty_num) / det,
+    );
+
+    println!("Part 2: {},{}", cord2026.0, cord2026.1);
+}
+
+pub fn day6() {
+    let input = include_str!("../inputs/day6.txt").trim();
+
     let mut grid = Grid::default();
 
     for line in input.lines() {
@@ -72,9 +190,7 @@ fn part1(input: &str) {
         }
     }
 
-    // now I have dense adjacency list let's assign coordinates
-
-    //get the smallest degree of freedom and assign it
+    //get the smallest degree of freedom and assign it corner
     let mut cur_smallest = grid
         .grid
         .values()
@@ -92,166 +208,16 @@ fn part1(input: &str) {
             continue; // already done
         }
         let new_lowest = get_smallest_neigh(&grid, cur_smallest);
-        if new_lowest.len() == 1 {
-            grid.get_or_insert(new_lowest[0]).cords = target_cords;
-            cur_smallest = new_lowest[0];
-        } else {
-            // 2+ options must check constraints
-            let constraint_matched = get_matching(&grid, &new_lowest, target_cords);
 
-            grid.get_or_insert(constraint_matched).cords = target_cords;
-            cur_smallest = constraint_matched;
-        }
+        let chosen = match new_lowest.as_slice() {
+            [single] => *single,
+            _ => get_matching(&grid, &new_lowest, target_cords),
+        };
+
+        grid.get_or_insert(chosen).cords = target_cords;
+        cur_smallest = chosen;
     }
 
-    let center = grid
-        .grid
-        .values()
-        .filter(|x| x.cords == (grid_size / 2 + 1, grid_size / 2 + 1))
-        .next()
-        .expect("Center cord should exist");
-    println!("Part 1: {}", center.id);
-
-    let p: Vec<(i64, i64)> = [1, 2, 3]
-        .iter()
-        .map(|k| {
-            let (x, y) = grid.get(k).cords;
-            (x as i64, y as i64)
-        })
-        .collect();
-    let pp = [(47, 30), (29, 59), (56, 35)];
-
-    let (x0, y0) = p[0];
-    let (x1, y1) = p[1];
-    let (x2, y2) = p[2];
-
-    let det = (x0 - x2) * (y1 - y2) - (x1 - x2) * (y0 - y2);
-
-    let a_num = (pp[0].0 - pp[2].0) * (y1 - y2) - (pp[1].0 - pp[2].0) * (y0 - y2);
-    let b_num = (x0 - x2) * (pp[1].0 - pp[2].0) - (x1 - x2) * (pp[0].0 - pp[2].0);
-    let tx_num = pp[0].0 * det - a_num * x0 - b_num * y0;
-
-    let c_num = (pp[0].1 - pp[2].1) * (y1 - y2) - (pp[1].1 - pp[2].1) * (y0 - y2);
-    let d_num = (x0 - x2) * (pp[1].1 - pp[2].1) - (x1 - x2) * (pp[0].1 - pp[2].1);
-    let ty_num = pp[0].1 * det - c_num * x0 - d_num * y0;
-
-    let src2026 = grid.get(&2026).cords;
-    let (sx, sy) = (src2026.0 as i64, src2026.1 as i64);
-
-    let cord2026 = (
-        (a_num * sx + b_num * sy + tx_num) / det,
-        (c_num * sx + d_num * sy + ty_num) / det,
-    );
-
-println!("Part 2: {},{}",cord2026.0, cord2026.1);
-}
-
-fn inward_ring_coords(grid_size: usize) -> Vec<(usize, usize)> {
-    // TODO: get rid of this and go seq
-    let mut coords = Vec::with_capacity(grid_size * grid_size);
-    if grid_size == 0 {
-        return coords;
-    }
-
-    let layers = (grid_size + 1) / 2;
-    for layer in 0..layers {
-        let left = layer;
-        let right = grid_size - 1 - layer;
-        let top = layer;
-        let bottom = grid_size - 1 - layer;
-
-        // Top edge: left -> right
-        for x in left..=right {
-            coords.push((x, top));
-        }
-
-        // Right edge: top + 1 -> bottom
-        if top < bottom {
-            for y in (top + 1)..=bottom {
-                coords.push((right, y));
-            }
-        }
-
-        // Bottom edge: right - 1 -> left
-        if top < bottom && left < right {
-            for x in (left..right).rev() {
-                coords.push((x, bottom));
-            }
-        }
-
-        // Left edge: bottom - 1 -> top + 1
-        if left < right && top + 1 < bottom {
-            for y in ((top + 1)..bottom).rev() {
-                coords.push((left, y));
-            }
-        }
-    }
-
-    coords
-}
-
-fn get_matching(
-    grid: &Grid,
-    candidates: &Vec<usize>,
-    (target_x, target_y): (usize, usize),
-) -> usize {
-    // assume I assigned -- are all constraints matching?
-    for assigned in candidates {
-        let neighs = grid.get(assigned).connect.clone();
-        let mut violates = false;
-        for neigh in neighs {
-            let neigh_edge = grid.get(&neigh);
-            let (x, y) = neigh_edge.cords;
-            if (x, y) == (0, 0) {
-                continue;
-            }
-            if (x, y) == (target_x - 1, target_y)
-                || (x, y) == (target_x + 1, target_y)
-                || (x, y) == (target_x, target_y - 1)
-                || (x, y) == (target_x, target_y + 1)
-            {
-                continue;
-            }
-            violates = true;
-        }
-
-        if !violates {
-            return *assigned;
-        }
-    }
-
-    panic!("shouldnt be here");
-}
-
-fn get_smallest_neigh(grid: &Grid, cur_edge: usize) -> Vec<usize> {
-    let cur_edge_neighs = grid.get(&cur_edge).connect.clone();
-
-    let mut dof_map: Vec<(usize, usize)> = vec![]; // edge - DOF
-    for candidate in cur_edge_neighs {
-        if grid.get(&candidate).cords != (0, 0) {
-            continue; //already assigned
-        }
-        let candid_neighs = grid.get(&candidate).connect.clone();
-        let candid_neighs_free = candid_neighs
-            .iter()
-            .filter(|x| grid.get(*x).cords == (0, 0))
-            .count();
-        dof_map.push((candidate, candid_neighs_free));
-    }
-
-    dof_map.sort_by_key(|x| x.1);
-    let min = dof_map[0].1;
-
-    dof_map = dof_map.into_iter().filter(|x| x.1 == min).collect();
-    dof_map.iter().map(|x| x.0).collect()
-}
-
-fn part2(_input: &str) {
-    //todo!("Part 2 not implemented yet");
-}
-
-pub fn day6() {
-    let input = include_str!("../inputs/day6.txt").trim();
-    part1(input);
-    part2(input);
+    part1(&grid);
+    part2(&grid);
 }
