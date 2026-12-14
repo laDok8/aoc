@@ -1,113 +1,39 @@
-use std::collections::HashSet;
-use std::hash::{Hash, Hasher};
+use std::collections::{HashMap, HashSet};
 
-#[derive(Debug, Clone)]
-struct Edge {
+#[derive(Debug, Clone, Eq, Default)]
+struct Node {
     id: usize,
-    connect: Vec<usize>,
+    connect: HashSet<usize>,
+    cords: (usize, usize),
 }
 
-impl PartialEq for Edge {
+impl PartialEq for Node {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
     }
 }
-impl Eq for Edge {}
 
-impl Hash for Edge {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.id.hash(state);
-    }
-}
-
-impl Edge {
-    // return whatever change has occured or not
-    fn add(&mut self, id: usize) -> bool {
-        if self.connect.iter().find(|x| **x == id).is_some() {
-            return false;
-        }
-
-        self.connect.push(id);
-        return true;
-    }
-
-    // return whatever change has occured or not
-    fn rm(&mut self, id: usize) {
-        self.connect.retain(|&x| x != id);
-    }
-}
-
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct Grid {
-    _grid: HashSet<Edge>,
+    grid: HashMap<usize, Node>,
 }
 
 impl Grid {
-    fn add(&mut self, edge: Edge) {
-        self._grid.insert(edge);
-    }
-
-    fn add2(&mut self, src: usize, target: usize) -> bool {
-        let src_edge = Edge {
-            id: src,
-            connect: vec![],
-        };
-        let mut src_elem = self
-            ._grid
-            .get(&src_edge)
-            .expect("elem must exist 2")
-            .clone();
-        let chng = src_elem.add(target);
-
-        if chng {
-            self._grid.replace(src_elem);
-        }
-        chng
-    }
-
-    fn get_or_insert(&mut self, id: usize) -> &Edge {
-        let edge = Edge {
+    fn get_or_insert(&mut self, id: usize) -> &mut Node {
+        self.grid.entry(id).or_insert_with(|| Node {
             id,
-            connect: vec![],
-        };
-
-        if self._grid.get(&edge) == None {
-            self._grid.insert(edge.clone()); // must check first otherwise overwrite w/ empty
-        }
-        self._grid.get(&edge).expect("elem must exist")
+            ..Default::default()
+        })
     }
 
-    fn len(&self) -> usize {
-        return self._grid.len();
-    }
-
-    fn rm(&mut self, id: usize) {
-        let edge = Edge {
-            id,
-            connect: vec![],
-        };
-       self._grid.remove(&edge);
-    }
-
-fn rm_ref(&mut self, id: usize, remove_id: usize) {
-        let src_edge = Edge {
-            id,
-            connect: vec![],
-        };
-        if let Some(existing) = self._grid.get(&src_edge) {
-            let mut src_elem = existing.clone();
-            src_elem.rm(remove_id);
-            self._grid.replace(src_elem);
-        }
+    fn get(&self, id: &usize) -> &Node {
+        self.grid.get(id).unwrap()
     }
 }
 
 fn part1(input: &str) {
-    let mut grid = Grid {
-        _grid: HashSet::new(),
-    };
+    let mut grid = Grid::default();
 
-    let mut max = 0;
     for line in input.lines() {
         let (id, r) = line.split_once('-').expect("line should have -");
         let connect: Vec<usize> = r
@@ -116,33 +42,27 @@ fn part1(input: &str) {
             .map(|x| x.parse::<usize>().unwrap())
             .collect();
         let id = id.parse().unwrap();
-        if id > max {
-            max = id;
-        }
 
-        let e = Edge { id, connect };
-        grid.add(e);
+        let src = grid.get_or_insert(id);
+        src.connect.extend(connect);
     }
 
     // reconstruct missing
     loop {
         let mut changed = false;
 
-        let connections: Vec<(usize, usize)> = grid
-            ._grid
-            .iter()
-            .flat_map(|edge| {
-                edge.connect
+        let modifications: Vec<(usize, usize)> = grid
+            .grid
+            .values()
+            .flat_map(|node| {
+                node.connect
                     .iter()
-                    .map(move |neighbor| (*neighbor, edge.id))
+                    .map(move |&target_id| (node.id, target_id))
             })
             .collect();
 
-        for (neighbor, edge_id) in connections {
-            grid.get_or_insert(neighbor);
-            let chng = grid.add2(neighbor, edge_id);
-            //let chng = neigh.add(edge_id);
-            if chng {
+        for (id, target_id) in modifications {
+            if grid.get_or_insert(target_id).connect.insert(id) {
                 changed = true;
             }
         }
@@ -152,33 +72,163 @@ fn part1(input: &str) {
         }
     }
 
-    // destroy edged w/ < 4 connections till champion remains
-    while grid.len() > 1 {
-        // phase 1 - mark
-        let flaged: Vec<Edge> = grid
-            ._grid
-            .iter()
-            .filter(|x| x.connect.len() < 4)
-            .cloned()
-            .collect();
+    // now I have dense adjacency list let's assign coordinates
 
-        // phase 2 - destroy
-        for edge in flaged {
-            let conections = edge.connect.clone();
-            for con in conections {
-                grid.rm_ref(con, edge.id);
-            }
+    //get the smallest degree of freedom and assign it
+    let mut cur_smallest = grid
+        .grid
+        .values()
+        .filter(|x| x.connect.len() == 2)
+        .next()
+        .expect("there should be edge")
+        .id;
+    grid.get_or_insert(cur_smallest).cords = (1, 1);
 
-            // destroy also grid
-            grid.rm(edge.id);
+    let grid_size = grid.grid.len().isqrt();
+
+    for (x, y) in inward_ring_coords(grid_size) {
+        let target_cords = (x+1,y+1);
+        if target_cords == (1, 1) {
+            continue; // already done
+        }
+        let new_lowest = get_smallest_neigh(&grid, cur_smallest);
+        if new_lowest.len() == 1 {
+            grid.get_or_insert(new_lowest[0]).cords = target_cords;
+            cur_smallest = new_lowest[0];
+        } else {
+            // 2+ options must check constraints
+            let constraint_matched = get_matching(&grid, &new_lowest, target_cords);
+
+            grid.get_or_insert(constraint_matched).cords = target_cords;
+            cur_smallest = constraint_matched;
         }
     }
 
-    println!("Part 1: {:?}", grid);
+    let center = grid
+        .grid
+        .values()
+        .filter(|x| x.cords == (grid_size / 2 + 1, grid_size / 2 + 1))
+        .next()
+        .expect("Center cord should exist");
+    println!("Part 1: {}", center.id);
+
+    println!(
+    "Anchors: \n1- {:?} \n2- {:?} \n3- {:?}",
+    grid.get(&1).cords,
+        grid.get(&2).cords,
+        grid.get(&3).cords
+    );
+
+    // part 2 anchors: 1- (47,30); 2 - (29,59); 3 - (56,35)
+    // matrix solved analytically on paper TODO: write here as it doesnt always work due to randomly assigning strating cords
+    let src2026 = grid.get(&2026).cords;
+    let cord2026 = (61 - src2026.0 , 67 - src2026.1);
+
+    println!("Part 2: {:?}", cord2026);
+}
+
+fn inward_ring_coords(grid_size: usize) -> Vec<(usize, usize)> {
+    // TODO: get rid of this and go seq
+    let mut coords = Vec::with_capacity(grid_size * grid_size);
+    if grid_size == 0 {
+        return coords;
+    }
+
+    let layers = (grid_size + 1) / 2;
+    for layer in 0..layers {
+        let left = layer;
+        let right = grid_size - 1 - layer;
+        let top = layer;
+        let bottom = grid_size - 1 - layer;
+
+        // Top edge: left -> right
+        for x in left..=right {
+            coords.push((x, top));
+        }
+
+        // Right edge: top + 1 -> bottom
+        if top < bottom {
+            for y in (top + 1)..=bottom {
+                coords.push((right, y));
+            }
+        }
+
+        // Bottom edge: right - 1 -> left
+        if top < bottom && left < right {
+            for x in (left..right).rev() {
+                coords.push((x, bottom));
+            }
+        }
+
+        // Left edge: bottom - 1 -> top + 1
+        if left < right && top + 1 < bottom {
+            for y in ((top + 1)..bottom).rev() {
+                coords.push((left, y));
+            }
+        }
+    }
+
+    coords
+}
+
+fn get_matching(
+    grid: &Grid,
+    candidates: &Vec<usize>,
+    (target_x, target_y): (usize, usize),
+) -> usize {
+    // assume I assigned -- are all constraints matching?
+    for assigned in candidates {
+        let neighs = grid.get(assigned).connect.clone();
+        let mut violates = false;
+        for neigh in neighs {
+            let neigh_edge = grid.get(&neigh);
+            let (x, y) = neigh_edge.cords;
+            if (x, y) == (0, 0) {
+                continue;
+            }
+            if (x, y) == (target_x - 1, target_y)
+                || (x, y) == (target_x + 1, target_y)
+                || (x, y) == (target_x, target_y - 1)
+                || (x, y) == (target_x, target_y + 1)
+            {
+                continue;
+            }
+            violates = true;
+        }
+
+        if !violates {
+            return *assigned;
+        }
+    }
+
+    panic!("shouldnt be here");
+}
+
+fn get_smallest_neigh(grid: &Grid, cur_edge: usize) -> Vec<usize> {
+    let cur_edge_neighs = grid.get(&cur_edge).connect.clone();
+
+    let mut dof_map: Vec<(usize, usize)> = vec![]; // edge - DOF
+    for candidate in cur_edge_neighs {
+        if grid.get(&candidate).cords != (0, 0) {
+            continue; //already assigned
+        }
+        let candid_neighs = grid.get(&candidate).connect.clone();
+        let candid_neighs_free = candid_neighs
+            .iter()
+            .filter(|x| grid.get(*x).cords == (0, 0))
+            .count();
+        dof_map.push((candidate, candid_neighs_free));
+    }
+
+    dof_map.sort_by_key(|x| x.1);
+    let min = dof_map[0].1;
+
+    dof_map = dof_map.into_iter().filter(|x| x.1 == min).collect();
+    dof_map.iter().map(|x| x.0).collect()
 }
 
 fn part2(_input: &str) {
-    todo!("Part 2 not implemented yet");
+    //todo!("Part 2 not implemented yet");
 }
 
 pub fn day6() {
