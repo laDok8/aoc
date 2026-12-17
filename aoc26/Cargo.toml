@@ -5,4 +5,4 @@ edition = "2024"
 default-run = "aoc26"
 
 [dependencies]
-regex = "1.13.2"
+z3 = "0.25.0"

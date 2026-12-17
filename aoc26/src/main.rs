@@ -1,6 +1,6 @@
 fn main() {
     //let day = std::env::args().nth(1).unwrap_or_else(|| "12".into());
-    let day = String::from("6");
+    let day = String::from("7");
     match day.as_str() {
         "1" | "day1" => aoc26::day1(),
         "2" | "day2" => aoc26::day2(),
