@@ -23,20 +23,22 @@ impl Coord {
     }
 }
 
-fn get_solution(solver: &Solver, cord_map: &HashMap<&str, Coord>, var: &str) -> (u64, u64) {
-    for solution in solver.solutions(
-        [&cord_map.get(var).unwrap().x, &cord_map.get(var).unwrap().y],
-        false,
-    ) {
-        let solution: Vec<u64> = solution
-            .iter()
-            .map(Real::as_rational)
-            .map(Option::unwrap)
-            .map(|x| x.0 as u64)
-            .collect();
-        return (solution[0], solution[1]);
-    }
-    panic!("no solution")
+fn get_solution(solver: &Solver, cord_map: &HashMap<&str, Coord>, var: &str) -> (i64, i64) {
+    solver.check();
+    let model = solver.get_model().unwrap();
+    let x = model
+        .eval(&cord_map.get(var).unwrap().x, true)
+        .unwrap()
+        .as_rational()
+        .unwrap()
+        .0;
+    let y = model
+        .eval(&cord_map.get(var).unwrap().y, true)
+        .unwrap()
+        .as_rational()
+        .unwrap()
+        .0;
+    (x, y)
 }
 
 fn parse_input(input: &str) -> (HashMap<&str, Coord>, Solver) {
