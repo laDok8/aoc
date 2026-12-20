@@ -1,3 +1,4 @@
+use std::collections::{HashSet};
 use std::fmt;
 
 const TILE_SPECS: &[(char, Dirs, usize)] = &[
@@ -13,15 +14,14 @@ pub fn day9() {
     let input = include_str!("../inputs/day9.txt").trim();
     let mut grid = Grid::parse(input);
     grid.reconstruct();
-    println!("Final:\n{grid}");
+    //println!("Final:\n{grid}");
     println!("Part 1: {}", grid.cost());
-    //Finish construction s.t. it makes single connected circuit
-    //grid.reconstruct_SCC()
-    println!("Final:\n{grid}");
-    println!("Part 2: TODO {}",grid.cost());
+    grid.reconstruct_scc();
+    //println!("Final:\n{grid}");
+    println!("Part 2: {}",grid.cost());
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Dirs {
     n: bool,
     e: bool,
@@ -40,7 +40,7 @@ impl Dirs {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Direction {
     North,
     East,
@@ -64,20 +64,31 @@ impl Direction {
             Self::West => dirs.w,
         }
     }
+
+    const fn opposite(self) -> Direction {
+        match self {
+            Direction::North => Direction::South,
+            Direction::East => Direction::West,
+            Direction::South => Direction::North,
+            Direction::West => Direction::East,
+        }
+    }
 }
 
 struct Grid {
     cells: Vec<Vec<char>>,
     rows: usize,
     cols: usize,
+    traces: usize,
 }
 
 impl Grid {
     fn parse(input: &str) -> Self {
         let cells: Vec<Vec<char>> = input.lines().map(|line| line.chars().collect()).collect();
         let rows = cells.len();
-        let cols = cells.iter().map(Vec::len).max().unwrap_or(0);
-        Self { cells, rows, cols }
+        let cols = cells.len();
+        let traces = rows*cols - input.lines().map(|line| line.chars().filter(|c| *c == '#').count()).sum::<usize>();
+        Self { cells, rows, cols, traces }
     }
 
     fn reconstruct(&mut self) {
@@ -90,8 +101,8 @@ impl Grid {
                         continue;
                     }
 
-                    if let Some(tile) = self.unique_tile_at(x, y) {
-                        self.cells[y][x] = tile;
+                    if let [only] = self.valid((x,y)).as_slice() {
+                        self.cells[y][x] = *only;
                         changed = true;
                     }
                 }
@@ -103,18 +114,13 @@ impl Grid {
         }
     }
 
-    fn unique_tile_at(&self, x: usize, y: usize) -> Option<char> {
-        let mut candidate = None;
 
-        for &(tile, dirs, _) in TILE_SPECS {
-            if self.fits(x, y, dirs) {
-                if candidate.is_some() {
-                    return None;
-                }
-                candidate = Some(tile);
-            }
-        }
-        candidate
+    fn valid(&self, (x,y): (usize,usize)) -> Vec<char> {
+        let valid: Vec<char> = TILE_SPECS.iter()
+            .filter(|(_,dirs,_)| self.fits(x,y,*dirs))
+            .map(|(tile,_,_)| *tile)
+            .collect();
+        valid
     }
 
     fn fits(&self, x: usize, y: usize, candidate: Dirs) -> bool {
@@ -158,6 +164,108 @@ impl Grid {
             }
         }
         acc
+    }
+
+    fn reconstruct_scc(&mut self) {
+        //get 1st blank
+        let dot_cord = self.get_next_cell((0,0));
+        if dot_cord == None && self.is_scc() {
+            return;
+        }
+        let dot_cord = dot_cord.unwrap();
+        for opt in self.valid(dot_cord) {
+            self.try_assign(dot_cord,opt);
+        }
+    }
+
+    fn is_scc(&self) -> bool {
+        if self.get_next_cell((0, 0)).is_some() {
+            return false;
+        }
+
+        let mut visited: HashSet<(usize,usize)> = HashSet::with_capacity(self.cols*self.rows);
+        let mut cur_cord: (usize,usize) = (0,1); // (0,0) is #
+        let mut from: Option<Direction> = None;
+
+        loop {
+            if visited.contains(&cur_cord) {
+                break;
+            }
+            let c = self.cells[cur_cord.1][cur_cord.0];
+            let dirs = dirs_of(c).unwrap_or_else(|| panic!("dirs_of None at {cur_cord:?} for {c:?}"));
+
+            let (dir, dx, dy) = Direction::ALL
+                .into_iter()
+                .find(|(dir, _, _)| dir.connects(dirs) && Some(*dir) != from)
+                .unwrap();
+
+            let (Ok(col), Ok(row)) = (usize::try_from(cur_cord.0 as isize + dx), usize::try_from(cur_cord.1 as isize + dy)) else {
+                return false;
+            };
+            if col >= self.cols || row >= self.rows {
+                return false;
+            }
+            visited.insert(cur_cord);
+            from = Some(dir.opposite());
+            cur_cord = (col, row);
+        }
+
+        visited.len() == self.traces
+    }
+
+    // recursively try all
+    // currently can't use deterministic self.reconstruct as clone would be needed
+    fn try_assign(&mut self, (cur_x,cur_y): (usize, usize), cur_c : char) -> bool {
+        self.cells[cur_y][cur_x] = cur_c;
+
+        let new_cell = self.get_next_cell((cur_x,cur_y));
+
+        if None == new_cell && self.is_scc() {
+            return true; // done successfully
+        } else if None == new_cell && !self.is_scc() {
+            // fail
+            self.cells[cur_y][cur_x] = '.';
+            return false;
+        }
+
+        let unwrap_c = new_cell.unwrap();
+        for opt in self.valid(unwrap_c) {
+            if self.try_assign(unwrap_c,opt) {
+                return true
+            }
+        }
+
+        //fail
+        self.cells[cur_y][cur_x] = '.';
+        false
+    }
+
+    fn get_next_cell(&self, (x,y): (usize, usize)) -> Option<(usize, usize)> {
+        // try to get neigh 1st
+        let neighs: Vec<(isize,isize)> = Direction::ALL.iter()
+            .map(|(_, dx, dy)|(*dx,*dy))
+            .collect();
+        for (dx,dy) in neighs {
+            let (new_x,new_y) = (x as isize + dx,y as isize + dy);
+            if new_x < 0 || new_y < 0 || new_x >= self.cols as isize || new_y >= self.rows as isize {
+                continue
+            }
+            let (new_x,new_y) = (new_x as usize,new_y as usize);
+
+            if self.cells[new_y][new_x] == '.' {
+                return Some((new_x,new_y));
+            }
+        }
+
+        //try rest
+        for (y, row) in self.cells.iter().enumerate() {
+            for (x, &cell) in row.iter().enumerate() {
+                if cell == '.' {
+                    return Some((x,y));
+                }
+            }
+        }
+        None
     }
 }
 impl fmt::Display for Grid {
