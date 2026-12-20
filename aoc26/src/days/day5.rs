@@ -26,6 +26,7 @@ fn bksp(display: usize) -> usize {
 
 // returns set of all possible solutions in memoization
 fn press(depth: usize, display: usize, resolved: &mut HashSet<usize>, p2: bool) {
+    //TODO: input hardcoded
     for fun in [
         div,
         |d| digit(2, d),
