@@ -1,5 +1,4 @@
-use std::collections::{HashSet};
-use std::fmt;
+use std::collections::{HashMap, HashSet};
 
 const TILE_SPECS: &[(char, Dirs, usize)] = &[
     ('|', Dirs { n: true,  e: false, s: true,  w: false }, 2),
@@ -13,11 +12,10 @@ const TILE_SPECS: &[(char, Dirs, usize)] = &[
 pub fn day9() {
     let input = include_str!("../inputs/day9.txt").trim();
     let mut grid = Grid::parse(input);
-    grid.reconstruct();
-    //println!("Final:\n{grid}");
+    grid.init_sets();
+    grid.reconstruct(false);
     println!("Part 1: {}", grid.cost());
-    grid.reconstruct_scc();
-    //println!("Final:\n{grid}");
+    grid.reconstruct(true);
     println!("Part 2: {}",grid.cost());
 }
 
@@ -38,6 +36,14 @@ impl Dirs {
             Direction::West => self.e,
         }
     }
+
+    fn from_char(c: char) -> Self {
+        TILE_SPECS.iter()
+            .find(|(tile,_,_)| *tile == c)
+            .map(move |(_,dir,_)| *dir)
+            .expect("Invalid char {c}")
+    }
+
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,22 +70,13 @@ impl Direction {
             Self::West => dirs.w,
         }
     }
-
-    const fn opposite(self) -> Direction {
-        match self {
-            Direction::North => Direction::South,
-            Direction::East => Direction::West,
-            Direction::South => Direction::North,
-            Direction::West => Direction::East,
-        }
-    }
 }
 
 struct Grid {
     cells: Vec<Vec<char>>,
     rows: usize,
     cols: usize,
-    traces: usize,
+    sets: HashMap<usize,HashSet<(usize,usize)>>,
 }
 
 impl Grid {
@@ -87,11 +84,10 @@ impl Grid {
         let cells: Vec<Vec<char>> = input.lines().map(|line| line.chars().collect()).collect();
         let rows = cells.len();
         let cols = cells.len();
-        let traces = rows*cols - input.lines().map(|line| line.chars().filter(|c| *c == '#').count()).sum::<usize>();
-        Self { cells, rows, cols, traces }
+        Self { cells, rows, cols, sets: HashMap::new() }
     }
 
-    fn reconstruct(&mut self) {
+    fn reconstruct(&mut self, part2: bool) {
         loop {
             let mut changed = false;
 
@@ -101,42 +97,55 @@ impl Grid {
                         continue;
                     }
 
-                    if let [only] = self.valid((x,y)).as_slice() {
-                        self.cells[y][x] = *only;
+                    let valid_chars = self.valid((x, y));
+                    if valid_chars.len() == 1 {
+                        let only = valid_chars[0];
+                        self.assign_cell(x,y,only);
                         changed = true;
+                    } else if valid_chars.len() == 2 && part2 {
+                        if let Some(only) = self.lookahead_assign(x, y, valid_chars) {
+                            self.assign_cell(x,y,only);
+                            changed = true;
+                        }
                     }
                 }
             }
-
             if !changed {
                 break;
             }
         }
     }
 
-
-    fn valid(&self, (x,y): (usize,usize)) -> Vec<char> {
+    fn valid(&self, (x, y): (usize, usize)) -> Vec<char> {
         let valid: Vec<char> = TILE_SPECS.iter()
-            .filter(|(_,dirs,_)| self.fits(x,y,*dirs))
-            .map(|(tile,_,_)| *tile)
+            .filter(|(_, dirs, _)| self.fits(x, y, *dirs))
+            .map(|(tile, _, _)| *tile)
             .collect();
         valid
+    }
+
+    fn is_valid_cord(&self, x: usize,y: usize,dx: isize,dy: isize) -> Option<(usize,usize)> {
+        let nx = x as isize + dx;
+        let ny = y as isize + dy;
+
+        if nx < 0 || ny < 0 || nx >= self.cols as isize || ny >= self.rows as isize {
+            return None;
+        }
+        Some((nx as usize,ny as usize))
     }
 
     fn fits(&self, x: usize, y: usize, candidate: Dirs) -> bool {
         for (dir, dx, dy) in Direction::ALL {
             let needs_conn = dir.connects(candidate);
-            let nx = x as isize + dx;
-            let ny = y as isize + dy;
-
-            if nx < 0 || ny < 0 || nx >= self.cols as isize || ny >= self.rows as isize {
+            let Some((nx, ny)) = self.is_valid_cord(x, y, dx, dy) else {
                 if needs_conn {
                     return false;
+                } else {
+                    continue;
                 }
-                continue;
-            }
+            };
 
-            match self.cells[ny as usize][nx as usize] {
+            match self.cells[ny][nx] {
                 '.' => {}
                 '#' => {
                     if needs_conn {
@@ -156,167 +165,216 @@ impl Grid {
         true
     }
 
+    fn get_connected(&self, x: usize, y: usize, valid_d: Dirs) -> Vec<(usize, usize)> {
+        // assuming run only on valid()
+        let mut cons: Vec<(usize, usize)> = vec![];
+        for (dir, dx, dy) in Direction::ALL {
+            let needs_conn = dir.connects(valid_d);
+            if !needs_conn {
+                continue
+            }
+            let Some((nx, ny)) = self.is_valid_cord(x, y, dx, dy) else {
+                continue;
+            };
+
+            match self.cells[ny][nx] {
+                '.' => {}
+                '#' => {}
+                _ => {
+                    cons.push((nx, ny));
+                }
+            }
+        }
+        cons
+    }
+
     fn cost(&self) -> usize {
         let mut acc = 0;
         for (y, row) in self.cells.iter().enumerate() {
             for (x, &cell) in row.iter().enumerate() {
-                acc += tile_cost(cell) * (1 + y + 1000 * x);
+                let tile_cost =     TILE_SPECS
+                    .iter()
+                    .find(|(c, _, _)| *c == cell)
+                    .map_or(0, |(_, _, cost)| *cost);
+                acc += tile_cost * (1 + y + 1000 * x);
             }
         }
         acc
     }
 
-    fn reconstruct_scc(&mut self) {
-        //get 1st blank
-        let dot_cord = self.get_next_cell((0,0));
-        if dot_cord == None && self.is_scc() {
+    fn init_sets(&mut self) {
+        for y in 0..self.rows {
+            for x in 0..self.cols {
+                self.traverse((x, y));
+            }
+        }
+    }
+
+    fn traverse(&mut self, (x, y): (usize, usize)) {
+        if matches!(self.cells[y][x], '#' | '.') {
             return;
         }
-        let dot_cord = dot_cord.unwrap();
-        for opt in self.valid(dot_cord) {
-            self.try_assign(dot_cord,opt);
-        }
-    }
-
-    fn is_scc(&self) -> bool {
-        if self.get_next_cell((0, 0)).is_some() {
-            return false;
-        }
-
-        let mut visited: HashSet<(usize,usize)> = HashSet::with_capacity(self.cols*self.rows);
-        let mut cur_cord: (usize,usize) = (0,1); // (0,0) is #
-        let mut from: Option<Direction> = None;
-
-        loop {
-            if visited.contains(&cur_cord) {
-                break;
-            }
-            let c = self.cells[cur_cord.1][cur_cord.0];
-            let dirs = dirs_of(c).unwrap_or_else(|| panic!("dirs_of None at {cur_cord:?} for {c:?}"));
-
-            let (dir, dx, dy) = Direction::ALL
-                .into_iter()
-                .find(|(dir, _, _)| dir.connects(dirs) && Some(*dir) != from)
-                .unwrap();
-
-            let (Ok(col), Ok(row)) = (usize::try_from(cur_cord.0 as isize + dx), usize::try_from(cur_cord.1 as isize + dy)) else {
-                return false;
-            };
-            if col >= self.cols || row >= self.rows {
-                return false;
-            }
-            visited.insert(cur_cord);
-            from = Some(dir.opposite());
-            cur_cord = (col, row);
-        }
-
-        visited.len() == self.traces
-    }
-
-    // recursively try all
-    // currently can't use deterministic self.reconstruct as clone would be needed
-    fn try_assign(&mut self, (cur_x,cur_y): (usize, usize), cur_c : char) -> bool {
-        self.cells[cur_y][cur_x] = cur_c;
-
-        let new_cell = self.get_next_cell((cur_x,cur_y));
-
-        if None == new_cell && self.is_scc() {
-            return true; // done successfully
-        } else if None == new_cell && !self.is_scc() {
-            // fail
-            self.cells[cur_y][cur_x] = '.';
-            return false;
-        }
-
-        let unwrap_c = new_cell.unwrap();
-        for opt in self.valid(unwrap_c) {
-            if self.try_assign(unwrap_c,opt) {
-                return true
+        // is already assigned?
+        for (_, set) in self.sets.iter() {
+            if set.contains(&(x, y)) {
+                return;
             }
         }
 
-        //fail
-        self.cells[cur_y][cur_x] = '.';
-        false
-    }
+        let cur_set = self.sets.len() + 1;
 
-    fn get_next_cell(&self, (x,y): (usize, usize)) -> Option<(usize, usize)> {
-        // try to get neigh 1st
-        let neighs: Vec<(isize,isize)> = Direction::ALL.iter()
-            .map(|(_, dx, dy)|(*dx,*dy))
-            .collect();
-        for (dx,dy) in neighs {
-            let (new_x,new_y) = (x as isize + dx,y as isize + dy);
-            if new_x < 0 || new_y < 0 || new_x >= self.cols as isize || new_y >= self.rows as isize {
+        let mut visited: HashSet<(usize, usize)> = HashSet::with_capacity(self.cols * self.rows);
+        let mut queue: Vec<(usize, usize)> = Vec::new();
+        queue.push((x, y));
+        while !queue.is_empty() {
+            let (cx, cy) = queue.pop().unwrap();
+            if matches!(self.cells[cy][cx], '#' | '.') {
                 continue
             }
-            let (new_x,new_y) = (new_x as usize,new_y as usize);
 
-            if self.cells[new_y][new_x] == '.' {
-                return Some((new_x,new_y));
+            if !visited.insert((cx, cy)) {
+                continue
+            }
+
+            let c = self.cells[cy][cx];
+            let dirs = dirs_of(c).unwrap_or_else(|| panic!("dirs_of None at {:?} for {c:?}", (cy, cx)));
+
+            let opts: Vec<(isize, isize)> = Direction::ALL
+                .into_iter()
+                .filter(|(dir, _, _)| dir.connects(dirs))
+                .map(|(_, dx, dy)| (dx, dy))
+                .collect();
+
+            for (dx, dy) in opts {
+                let Some((nx, ny)) = self.is_valid_cord(cx, cy, dx, dy) else {
+                    continue;
+                };
+                queue.push((nx,ny));
             }
         }
 
-        //try rest
-        for (y, row) in self.cells.iter().enumerate() {
-            for (x, &cell) in row.iter().enumerate() {
-                if cell == '.' {
-                    return Some((x,y));
+        self.sets.insert(cur_set, visited);
+    }
+
+    fn share_set(&self, cords_to_join: Vec<(usize, usize)>) -> bool {
+        if cords_to_join.len() < 2 {
+            return false;
+        }
+        assert_eq!(cords_to_join.len(), 2, "expected exactly 2 coordinates");
+
+        let set1 = self
+            .sets
+            .values()
+            .find(|v| v.contains(&cords_to_join[0]))
+            .expect("Cord1 should be in a set");
+        let set2 = self
+            .sets
+            .values()
+            .find(|v| v.contains(&cords_to_join[1]))
+            .expect("Cord2 should be in a set");
+
+        std::ptr::eq(set1, set2)
+    }
+
+    fn join_sets(&mut self, cords_to_join: Vec<(usize, usize)>, junction: (usize, usize)) {
+        match cords_to_join.len() {
+            0 => {
+                let new_set_idx = self.sets.keys().max().copied().unwrap_or(0) + 1;
+                let mut new_set = HashSet::new();
+                new_set.insert(junction);
+                self.sets.insert(new_set_idx, new_set);
+            }
+            1 => {
+                let k_set = self.sets
+                    .values_mut()
+                    .find(|v| v.contains(&cords_to_join[0]))
+                    .expect("Cord should be in set to join");
+                k_set.insert(junction);
+            }
+            2 => {
+                let key1 = self.sets
+                    .iter()
+                    .find_map(|(k, v)| v.contains(&cords_to_join[0]).then_some(*k))
+                    .expect("Cord1 should be in set to join");
+
+                let key2 = self.sets
+                    .iter()
+                    .find_map(|(k, v)| v.contains(&cords_to_join[1]).then_some(*k))
+                    .expect("Cord2 should be in set to join");
+
+                if key1 == key2 {
+                    return;
+                }
+
+                let other = self.sets.remove(&key2).expect("Cord2 set should exist");
+                let target = self.sets.get_mut(&key1).expect("Cord1 set should exist");
+                target.insert(junction);
+                target.extend(other);
+            }
+            _ => {
+                panic!("Too many cords to join");
+
+            }
+        }
+    }
+
+    fn lookahead_assign(&mut self, x: usize, y: usize, valid_chars: Vec<char>) -> Option<char> {
+        let vc1 = valid_chars[0];
+        let vc2 = valid_chars[1];
+        let mut res: Option<char> = None;
+
+        let mut potential_neighs: Vec<(usize, usize)> = vec![];
+        for (_, dx, dy) in Direction::ALL {
+            let Some((nx, ny)) = self.is_valid_cord(x, y, dx, dy) else {
+                continue
+            };
+
+            if self.cells[ny][nx] == '.' {
+                potential_neighs.push((nx, ny));
+            }
+        }
+
+        for (vc, fallback) in [(vc1, vc2), (vc2, vc1)] {
+            self.assign_cell(x,y,vc);
+            for &(nx, ny) in &potential_neighs {
+                let neigh_valid = self.valid((nx, ny));
+                if neigh_valid.len() == 1 {
+                    let only = neigh_valid[0];
+                    self.cells[ny][nx] = only;
+                    let valid_dir = Dirs::from_char(only);
+                    let connections = self.get_connected(nx, ny, valid_dir);
+                    if self.share_set(connections) {
+                        res = Some(fallback);
+                        self.cells[ny][nx] = '.';
+                        break;
+                    }
+                    self.cells[ny][nx] = '.';
                 }
             }
-        }
-        None
-    }
-}
-impl fmt::Display for Grid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.cells.is_empty() {
-            return Ok(());
-        }
 
-        let row_w = self.rows.saturating_sub(1).to_string().len();
+            self.cells[y][x] = '.';
+            self.rm_from_set(&(x, y));
 
-        write!(f, "{:row_w$}  ", "")?;
-        for c in 0..self.cols {
-            write!(f, "{}", c % 10)?;
-        }
-        writeln!(f)?;
-
-        write!(f, "{:row_w$} ╭", "")?;
-        for _ in 0..self.cols {
-            write!(f, "─")?;
-        }
-        writeln!(f, "╮")?;
-
-        for (r, row) in self.cells.iter().enumerate() {
-            write!(f, "{r:>row_w$} │")?;
-            for &ch in row {
-                write!(f, "{}", glyph(ch))?;
+            if res.is_some() {
+                return res;
             }
-            for _ in row.len()..self.cols {
-                write!(f, " ")?;
-            }
-            writeln!(f, "│")?;
         }
 
-        write!(f, "{:row_w$} ╰", "")?;
-        for _ in 0..self.cols {
-            write!(f, "─")?;
-        }
-        write!(f, "╯")
+        res
     }
-}
-const fn glyph(ch: char) -> char {
-    match ch {
-        '|' => '│',
-        '-' => '─',
-        'L' => '╰',
-        'J' => '╯',
-        '7' => '╮',
-        'F' => '╭',
-        '.' => '·',
-        '#' => '▪',
-        other => other,
+
+    fn rm_from_set(&mut self, item: &(usize, usize)) -> bool {
+        self.sets
+            .values_mut()
+            .find(|set| set.contains(item))
+            .is_some_and(|set| set.remove(item))
+    }
+
+    fn assign_cell(&mut self, x: usize, y: usize, c: char) {
+        self.cells[y][x] = c;
+        let valid_dir = Dirs::from_char(c);
+        let connections = self.get_connected(x, y, valid_dir);
+        self.join_sets(connections, (x, y));
     }
 }
 
@@ -325,11 +383,4 @@ fn dirs_of(ch: char) -> Option<Dirs> {
         .iter()
         .find(|(c, _, _)| *c == ch)
         .map(|(_, d, _)| *d)
-}
-
-fn tile_cost(ch: char) -> usize {
-    TILE_SPECS
-        .iter()
-        .find(|(c, _, _)| *c == ch)
-        .map_or(0, |(_, _, cost)| *cost)
 }
